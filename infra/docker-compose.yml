@@ -1,0 +1,51 @@
+version: '3.9'
+services:
+  api:
+    build:
+      context: ../
+      dockerfile: infra/docker/Dockerfile.api
+    environment:
+      - NODE_ENV=development
+      - PORT=3000
+      - DATABASE_URL=postgres://postgres:postgres@db:5432/saas
+      - REDIS_URL=redis://cache:6379
+      - LTI_TOOL_ISSUER=http://localhost:3000
+      - LTI_TOOL_CLIENT_ID=tool-client-dev
+      - LTI_PLATFORM_ISSUER=http://localhost:8080/moodle
+      - LTI_PLATFORM_AUTH_TOKEN_URL=http://moodle:8080/mod/lti/token.php
+      - LTI_PLATFORM_JWKS_URL=http://moodle:8080/mod/lti/certs.php
+      - LTI_REDIRECT_URI=http://localhost:3000/lti/launch
+      - LTI_LOGIN_INIT_URL=http://localhost:3000/lti/login-init
+      - KEY_ROTATION_DAYS=7
+    ports:
+      - '3000:3000'
+    depends_on:
+      - db
+      - cache
+
+  db:
+    image: postgres:13
+    environment:
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_USER: postgres
+      POSTGRES_DB: saas
+    ports:
+      - '5432:5432'
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./db/init:/docker-entrypoint-initdb.d
+
+  cache:
+    image: redis:7-alpine
+    ports:
+      - '6379:6379'
+
+  adminer:
+    image: adminer
+    ports:
+      - '8081:8080'
+    depends_on:
+      - db
+
+volumes:
+  pgdata:
