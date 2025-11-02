@@ -1,0 +1,754 @@
+# Spécification SaaS Révision Espacée LTI 1.3 – ABX & Réutilisabilité B2B
+
+## 1. Contexte et Objectifs du Projet
+
+### 1.1 Contexte Client
+**Société ABX** : fabricant de machines de découpe pour les industries textiles. Après chaque vente, elle accompagne les clients dans l'installation, la maintenance et le support technique tout au long de la vie des machines. Pour garantir une qualité de service uniforme chez tous ses clients, elle produit régulièrement des cours sur sa plateforme **Moodle** afin de former ses techniciens de terrain.
+
+### 1.2 Problème
+ABX constate que la rétention des connaissances techniques chez ses techniciens n'est pas optimale. Les questions des cours suivent une logique linéaire, sans mécanisme d'oubli programmé et sans adaptabilité au niveau de chaque technicien. Cela entraîne des risques d'erreur procédurale sur le terrain et des coûts de support élevés.
+
+### 1.3 Objectifs du Projet
+
+#### Objectifs Primaires
+- **O1. Automatiser la révision espacée** : Implémenter un algorithme de planification de révision (type Anki/SM-2) intégré à Moodle pour forcer les techniciens à réviser les questions au moment optimal avant d'oublier.
+- **O2. Assurer l'interopérabilité Moodle** : Concevoir un outil SaaS multi-locataire accessible via **LTI 1.3 Advantage**, sans modifier l'infrastructure Moodle existante d'ABX ni exiger la gestion manuelle de comptes externes.
+- **O3. Respecter la conformité UE** : Héberger le service et toutes les données personnelles exclusivement sur territoire UE, en conformité stricte avec le RGPD et sans transfert vers des pays tiers.
+- **O4. Fournir une visibilité opérationnelle** : Créer des tableaux de bord pour que ABX (et ses clients) mesurent la maîtrise, identifient les risques et valident la qualité de la formation.
+- **O5. Minimiser le coût de déploiement** : Proposition plug‑and‑play : ABX configure un outil LTI externe dans son Moodle et obtient immédiatement la fonctionnalité, sans développement interne.
+
+#### Objectifs Secondaires
+- **O6. Généraliser au-delà d'ABX** : Permettre à d'autres organisations (fabricants, prestataires de maintenance, organismes de formation industrielle) d'adopter la même solution en SaaS B2B.
+- **O7. Traçabilité et conformité** : Enregistrer chaque tentative/réponse via xAPI pour l'audit et l'analytique avancée.
+
+---
+
+## 2. Spécification Fonctionnelle
+
+### 2.1 Acteurs et Rôles
+
+| Rôle | Description | Interactions |
+|------|-------------|--------------|
+| **Technicien / Apprenant** | Employé sur le terrain d'ABX ou d'un client fournisseur. | Lance des sessions de révision depuis Moodle, répond aux questions, voit sa progression. |
+| **Formateur** | Responsable de la création et maintenance des cours/questions dans Moodle. | Configure les paramètres de révision (paliers de maîtrise, fréquence), visualise les analytics. |
+| **Responsable qualité/ops** | Manager ou ingénieur qualité. | Accède aux tableaux de bord pour identifier les risques (techniciens « hors norme »), valide la certification. |
+| **Administrateur IT** | Responsable de l'infrastructure Moodle et des paramètres SSO/LTI. | Configure l'outil LTI 1.3 dans Moodle, gère les permissions RBAC, supervise les logs. |
+| **Support produit SaaS** | Équipe du SaaS. | Gère les accès locataires, les sauvegardes UE, la sécurité. |
+
+### 2.2 Flux Utilisateur Principal
+
+```
+1. Technicien accède à son cours Moodle (authentifié via SSO d'ABX)
+2. Dans le cours, il voit un lien LTI « Révision Espacée » inséré par le formateur
+3. Clic → Lancement LTI 1.3 sécurisé (JWT, OAuth2)
+4. SaaS reçoit : user_id, user_name, email, course_id, role, context
+5. SaaS récupère la liste des inscrits et les questions du cours via Deep Linking / NRPS
+6. SaaS affiche une session de révision (5–10 questions selon l'algorithme SM-2)
+7. Technicien répond (0–5 : très difficile → très facile)
+8. SaaS calcule le prochain créneau de révision et sauvegarde la réponse (xAPI)
+9. SaaS publie le score/progression au carnet de notes Moodle via AGS
+10. Technicien voit sa progression dans le carnet et ses créneaux futurs
+```
+
+### 2.3 Cas d'Usage Détaillés
+
+#### UC1 : Lancement et Authentification LTI 1.3
+**Acteur** : Technicien  
+**Préconditions** : Technicien est inscrit au cours Moodle.  
+**Flux** :
+1. Technicien reçoit un email sur sa messagerie professionnelle et clique sur le lien LTI « Révision Espacée ».
+2. Moodle génère une requête de lancement LTI 1.3 avec JWT signé.
+3. SaaS valide le JWT, récupère les claims (user_id, email, role, course_id).
+4. SaaS crée ou met à jour la session utilisateur.
+5. SaaS affiche l'interface de révision.
+
+**Résultat** : Authentification transparente sans création de compte manuel.
+
+#### UC2 : Choix du Module et Deep Linking
+**Acteur** : Formateur  
+**Préconditions** : Formateur a les droits d'édition du cours Moodle.  
+**Flux** :
+1. Formateur édite le cours Moodle et ajoute une activité LTI.
+2. Clique sur « Sélectionner un contenu » via Deep Linking 2.0.
+3. SaaS affiche la liste des modules/banques de questions disponibles.
+4. Formateur sélectionne « Module : Installation Machine Type-X ».
+5. SaaS retourne les métadonnées (titre, description, paramètres).
+6. L'activité LTI est créée dans le cours.
+
+**Résultat** : Module sélectionné et lié au cours Moodle.
+
+#### UC3 : Session de Révision Espacée
+**Acteur** : Technicien  
+**Préconditions** : Technicien a lancé une session LTI.  
+**Flux** :
+1. SaaS charge l'algorithme SM-2 pour cet utilisateur et ce module.
+2. Calcule les questions dues (intervalle < créneaux planifiés).
+3. Affiche 5–10 questions aléatoires parmi les dues.
+4. Technicien répond et note sa difficulté perçue (0–5).
+5. SaaS recalcule l'intervalle suivant et l'ease factor selon SM-2.
+6. Enregistre la réponse en xAPI.
+7. Publie le score partiel au carnet de notes AGS.
+8. Affiche le prochain créneau (p. ex., « Prochaine révision : 3 jours »).
+
+**Résultat** : Révision adaptée au niveau individuel.
+
+#### UC4 : Consultation Analytics (Responsable Qualité)
+**Acteur** : Responsable qualité / Manager  
+**Préconditions** : Utilisateur avec rôle « instructeur » ou « admin ».  
+**Flux** :
+1. Accède au tableau de bord du SaaS (via lien dans Moodle ou URL directe).
+2. SaaS affiche la liste des techniciens par cohorte/site.
+3. Pour chaque technicien, affiche :
+   - Maîtrise globale (% de questions bien maîtrisées).
+   - Heatmap par compétence/module.
+   - Prochaine date de recertification requise.
+   - Alertes (technicien en retard, score dégradé).
+4. Responsable qualité exporte les données en CSV pour audit interne.
+
+**Résultat** : Visibilité opérationnelle et détection des risques.
+
+#### UC5 : Synchronisation NRPS (Enrôlement)
+**Acteur** : Système SaaS  
+**Préconditions** : SaaS a reçu un lancement LTI valide.  
+**Flux** :
+1. SaaS appelle le service NRPS 2.0 de Moodle pour le cours.
+2. Reçoit la liste des inscrits avec rôles (learner, instructor, etc.).
+3. Synchronise les données de rostering locales avec les inscriptions Moodle.
+4. Ajoute/désactive automatiquement les comptes SaaS selon les changements Moodle.
+
+**Résultat** : Synchronisation bidirectionnelle des enrôlements.
+
+---
+
+## 3. Spécification Technique
+
+### 3.1 Architecture Générale
+
+```
+┌─────────────────────────────────────────┐
+│  Moodle LMS (Client ABX ou autre)       │
+│  - Authentification SSO                 │
+│  - Gestion des cours, questions, users  │
+└────────────┬────────────────────────────┘
+             │
+             │ (LTI 1.3 Advantage)
+             │ OAuth2, JWT, Deep Linking 2.0
+             │ NRPS 2.0, AGS 2.0
+             │
+┌────────────▼────────────────────────────┐
+│  SaaS Révision Espacée (Multi-tenant)   │
+│  ┌───────────────────────────────────┐  │
+│  │ Service LTI Tool Provider          │  │
+│  │ - Endpoint de lancement            │  │
+│  │ - OAuth2/JWT validation            │  │
+│  │ - Deep Linking handler             │  │
+│  │ - NRPS/AGS client                  │  │
+│  └───────────────────────────────────┘  │
+│  ┌───────────────────────────────────┐  │
+│  │ Engine de Révision (SM-2)          │  │
+│  │ - Calcul des intervalles           │  │
+│  │ - Gestion des sessions             │  │
+│  │ - Réponses et scoring              │  │
+│  └───────────────────────────────────┘  │
+│  ┌───────────────────────────────────┐  │
+│  │ Analytics & Dashboards             │  │
+│  │ - xAPI events                      │  │
+│  │ - Graphiques, exports              │  │
+│  └───────────────────────────────────┘  │
+│  ┌───────────────────────────────────┐  │
+│  │ Admin & Configuration              │  │
+│  │ - Gestion locataires               │  │
+│  │ - Paramètres de révision           │  │
+│  │ - RBAC/ACL                         │  │
+│  └───────────────────────────────────┘  │
+└────────────────────────────────────────┘
+             │
+             │ (xAPI)
+             ▼
+        ┌─────────────┐
+        │ LRS (Data)  │
+        └─────────────┘
+        
+┌────────────────────────────────┐
+│ Base de Données UE              │
+│ - Utilisateurs, réponses        │
+│ - Plans de révision             │
+│ - Events xAPI                   │
+│ - Configurations locataires     │
+└────────────────────────────────┘
+```
+
+### 3.2 Stack Technologique Recommandé
+
+**Backend**
+- **Runtime** : Node.js (LTS) ou Python 3.11+ (FastAPI/Django)
+- **Framework Web** : Express.js / FastAPI
+- **ORM** : Sequelize, TypeORM (Node) ou SQLAlchemy (Python)
+- **Base de données** : PostgreSQL 13+ (hébergée UE)
+- **Cache** : Redis (pour sessions, rate-limiting)
+
+**Sécurité & Authentification**
+- **OAuth2/OpenID Connect** : Bibliothèques openid-client (Node) ou authlib (Python)
+- **JWT** : jsonwebtoken (Node) ou PyJWT (Python)
+- **Chiffrement** : crypto natif, TLS 1.3+ en transit
+
+**LTI 1.3**
+- **Librairies LTI** : pylti1p3 (Python) ou ltijs (Node.js)
+- **Deep Linking** : supporté par ces mêmes librairies
+
+**xAPI & Télémétrie**
+- **xAPI SDK** : xapi-js ou py-xapi
+- **LRS** : Heroku (dans UE) ou LRS self-hosted (Lux, Allemagne, France)
+
+**Frontend**
+- **Framework** : React 18+ ou Vue 3 (ou plain HTML/CSS/JS si léger)
+- **Build** : Vite ou Webpack
+- **Styles** : TailwindCSS ou Material-UI
+- **Charts** : Chart.js, Recharts ou Plotly
+
+**Infrastructure & Déploiement**
+- **Hébergement** : Cloud UE (Scaleway, OVH, AWS Europe Frankfurt/Ireland, Azure EU, Google Cloud EU)
+- **Conteneurisation** : Docker + Kubernetes (ou managed container service)
+- **CI/CD** : GitHub Actions, GitLab CI
+- **Monitoring** : Prometheus + Grafana, ou service managé (Datadog EU, etc.)
+
+### 3.3 Flux LTI 1.3 Détaillé
+
+#### 3.3.1 Lancement LTI (Resource Link Request)
+
+```
+1. Technicien clique sur lien LTI dans Moodle
+2. Moodle prépare une requête LTI avec JWT signé
+3. Moodle POST vers https://saas.example.eu/lti/launch
+   Payload (formulaire) :
+   {
+     id_token: "eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9...",
+     state: "state123"
+   }
+4. SaaS valide le JWT :
+   - Vérifie signature avec clé publique Moodle (enregistrée lors du setup)
+   - Extrait les claims : sub, email, name, roles, course_id, etc.
+5. SaaS crée/met à jour la session
+6. SaaS retourne une page HTML avec iframe/redirect vers l'interface de révision
+```
+
+#### 3.3.2 Deep Linking (Content Selection)
+
+```
+1. Formateur dans Moodle : Ajouter une activité LTI
+2. Clique sur "Sélectionner un contenu"
+3. Moodle lance Deep Linking :
+   POST https://saas.example.eu/lti/deeplink
+   JWT avec msg_type: "LtiDeepLinkingRequest"
+4. SaaS affiche un formulaire de sélection de modules
+5. Formateur choisit "Module : Installation Machine X"
+6. SaaS retourne un Deep Linking Response (JWT) avec :
+   {
+     type: "ltiResourceLink",
+     title: "Installation Machine X",
+     url: "https://saas.example.eu/lti/launch",
+     lineItem: { ... }
+   }
+7. Moodle crée l'activité LTI avec la ressource
+```
+
+#### 3.3.3 NRPS (Names and Role Provisioning)
+
+```
+1. À chaque lancement LTI, SaaS obtient access_token via 3-legged OAuth
+2. SaaS appelle endpoint NRPS de Moodle :
+   GET https://moodle.example.com/mod/lti/services/nrps.php
+   Authorization: Bearer <access_token>
+3. Reçoit JSON :
+   {
+     "context": { id, label, title },
+     "members": [
+       { user_id, roles: ["Learner"], name, email },
+       ...
+     ]
+   }
+4. SaaS synchronise sa DB locale avec cette liste
+```
+
+#### 3.3.4 AGS (Assignment and Grade Services)
+
+```
+1. Après chaque session de révision, SaaS calcule le score (0–100)
+2. SaaS crée/met à jour une lineItem (colonne du carnet) :
+   PUT https://moodle.example.com/lti/ags/lineitem/123
+   { resourceId: "revision-module-x", label: "Révision Module X", scoreMaximum: 100 }
+3. SaaS publie la note :
+   POST https://moodle.example.com/lti/ags/lineitem/123/scores
+   { userId, scoreGiven: 85, comment: "Maîtrise: 85%", timestamp }
+4. Moodle met à jour le carnet de notes du cours
+```
+
+### 3.4 Algorithme SM-2 (Spaced Repetition)
+
+**Paramètres** :
+- `EF` (Ease Factor) : multiplicateur d'intervalle, par défaut 2.5
+- `I` (Interval) : nombre de jours avant la prochaine révision
+- `n` (Repetition Number) : numéro de la répétition
+
+**Logique** :
+
+```
+// Après chaque réponse (qualité q : 0–5)
+if (q < 3) {
+  // Réponse incorrecte/difficile
+  n = 1;
+  I = 1;
+} else {
+  // Réponse correcte
+  if (n === 0) {
+    I = 1;
+  } else if (n === 1) {
+    I = 3;
+  } else {
+    I = I * EF;
+  }
+  n = n + 1;
+}
+
+// Mise à jour du facteur d'aisance
+EF = max(1.3, EF + (0.1 - (5 - q) * (0.08 + (5 - q) * 0.02)));
+
+// Prochaine date de révision
+nextDate = today + I days;
+```
+
+**Avantages** :
+- Probabilité d'oubli contrôlée (~10% par intervalle)
+- Adaptatif au niveau de l'utilisateur
+- Algorithme éprouvé (depuis SuperMemo 1987, adopté par Anki)
+
+### 3.5 Modèle de Données
+
+```sql
+-- Locataires (organisations)
+CREATE TABLE organizations (
+  id UUID PRIMARY KEY,
+  name VARCHAR(255),
+  lti_issuer VARCHAR(255), -- outil Moodle unique
+  lti_client_id VARCHAR(255),
+  lti_key_set_url TEXT,
+  data_region VARCHAR(50), -- 'EU-DE', 'EU-FR', etc.
+  created_at TIMESTAMP,
+  UNIQUE(lti_client_id)
+);
+
+-- Utilisateurs
+CREATE TABLE users (
+  id UUID PRIMARY KEY,
+  org_id UUID REFERENCES organizations(id),
+  lti_user_id VARCHAR(255),
+  email VARCHAR(255),
+  name VARCHAR(255),
+  role VARCHAR(50), -- 'Learner', 'Instructor', 'Administrator'
+  created_at TIMESTAMP,
+  UNIQUE(org_id, lti_user_id)
+);
+
+-- Cours
+CREATE TABLE courses (
+  id UUID PRIMARY KEY,
+  org_id UUID REFERENCES organizations(id),
+  lti_course_id VARCHAR(255),
+  title VARCHAR(255),
+  description TEXT,
+  created_at TIMESTAMP,
+  UNIQUE(org_id, lti_course_id)
+);
+
+-- Modules/Banques de questions
+CREATE TABLE modules (
+  id UUID PRIMARY KEY,
+  org_id UUID REFERENCES organizations(id),
+  title VARCHAR(255),
+  description TEXT,
+  competencies TEXT, -- JSON array of tags
+  difficulty_level INT,
+  created_at TIMESTAMP
+);
+
+-- Questions
+CREATE TABLE questions (
+  id UUID PRIMARY KEY,
+  module_id UUID REFERENCES modules(id),
+  question_text TEXT,
+  question_type VARCHAR(50), -- 'mcq', 'trueFalse', 'shortAnswer'
+  options JSONB, -- pour MCQ: {a: "...", b: "...", c: "..."}
+  correct_answer VARCHAR(255),
+  created_at TIMESTAMP
+);
+
+-- État de révision par utilisateur
+CREATE TABLE user_question_state (
+  id UUID PRIMARY KEY,
+  user_id UUID REFERENCES users(id),
+  question_id UUID REFERENCES questions(id),
+  ease_factor FLOAT DEFAULT 2.5,
+  interval INT DEFAULT 1,
+  repetition_count INT DEFAULT 0,
+  last_review TIMESTAMP,
+  next_review TIMESTAMP,
+  updated_at TIMESTAMP,
+  UNIQUE(user_id, question_id)
+);
+
+-- Historique des réponses
+CREATE TABLE answers (
+  id UUID PRIMARY KEY,
+  user_id UUID REFERENCES users(id),
+  question_id UUID REFERENCES questions(id),
+  quality_rating INT, -- 0–5
+  time_spent INT, -- secondes
+  answered_at TIMESTAMP,
+  xapi_event_id VARCHAR(255) -- lien vers xAPI
+);
+
+-- Sessions de révision
+CREATE TABLE review_sessions (
+  id UUID PRIMARY KEY,
+  user_id UUID REFERENCES users(id),
+  module_id UUID REFERENCES modules(id),
+  started_at TIMESTAMP,
+  ended_at TIMESTAMP,
+  questions_count INT,
+  correct_count INT,
+  score FLOAT
+);
+
+-- Configurations par module
+CREATE TABLE module_settings (
+  id UUID PRIMARY KEY,
+  module_id UUID REFERENCES modules(id),
+  min_mastery_threshold FLOAT DEFAULT 0.8, -- 80%
+  recert_interval_days INT DEFAULT 90,
+  initial_ease_factor FLOAT DEFAULT 2.5
+);
+```
+
+### 3.6 Points d'Intégration Moodle
+
+**Configuration dans Moodle** :
+1. Admin > Plugins > External Tools > Ajouter un outil LTI 1.3
+   - Issuer : `https://saas.example.eu`
+   - Client ID : (fourni par SaaS)
+   - Key Set URL : `https://saas.example.eu/lti/keys`
+   - Plateforme Moodle acceptée
+2. L'outil est maintenant disponible comme type d'activité
+3. Les formateurs insèrent l'activité et sélectionnent le module via Deep Linking
+
+**Données partagées** :
+- Utilisateurs : via LTI launch + NRPS
+- Réponses/Notes : via AGS
+- Questions : via Deep Linking ou API REST custom (optionnel)
+
+### 3.7 Sécurité & Conformité
+
+#### 3.7.1 Authentification
+- OAuth 2.0 / OpenID Connect pour les flux LTI
+- JWT signé avec RS256 (RSA 2048 minimum)
+- Sessions sans état (stateless) ou avec Redis TTL court
+
+#### 3.7.2 Chiffrement
+- TLS 1.3 obligatoire en transit
+- Données sensibles (emails, scores) chiffrées au repos (AES-256-GCM)
+- Clés stockées dans un gestionnaire de secrets (HashiCorp Vault, AWS Secrets Manager EU)
+
+#### 3.7.2 RGPD
+- Minimisation des données : ne stocker que user_id, email, name, roles, scores
+- Consentement explicite lors du premier lancement LTI (droit à l'image, traitement)
+- Droit d'accès : export des données personnelles en JSON
+- Droit à l'oubli : suppression logique après 30 jours + purge physique après 1 an
+- Responsable de traitement : ABX (ou client SaaS)
+- Sous-traitant : SaaS (contrat DPA signé)
+
+#### 3.7.3 Audit & Logging
+- Journal d'audit horodaté pour chaque action (login, création, modification, suppression)
+- Logs centralisés en UE, rétention 1 an
+- Notification CNIL obligatoire en cas de fuite de données personnelles
+
+#### 3.7.4 Hébergement & Infrastructure
+- Tous les serveurs dans UE (pas de réplication US)
+- Sauvegardes quotidiennes chiffrées dans UE
+- Disaster recovery RTO < 4h, RPO < 1h
+- Certificat ISO 27001 ou audit de sécurité annuel recommandé
+
+### 3.8 API Publique (Optionnelle pour MVP)
+
+Pour les clients avancés (clients du client SaaS), exposer une API REST simple :
+
+```
+GET /api/v1/organizations/{org_id}/modules
+  → Liste des modules de l'organisation
+
+GET /api/v1/organizations/{org_id}/users/{user_id}/progress
+  → Progressions et créneaux de révision
+
+POST /api/v1/organizations/{org_id}/modules
+  → Créer un nouveau module (authentification admin)
+
+GET /api/v1/organizations/{org_id}/analytics/export
+  → Export des données xAPI/analytiques en CSV
+```
+
+Authentification : Bearer Token (API Key managée dans l'admin)
+
+---
+
+## 4. Spécification Fonctionnelle Détaillée : MVP
+
+### 4.1 Backlog Priorisé
+
+#### Sprint 1 : Infrastructure & LTI Foundation (3–4 semaines)
+- [ ] Setup infrastructure cloud UE (serveur, DB PostgreSQL, Redis)
+- [ ] Mise en place SSO/authentification de base
+- [ ] Implémentation LTI 1.3 launch endpoint (JWT validation, session)
+- [ ] Création des tables DB essentielles (users, organizations, questions, state)
+- [ ] Tests locaux avec Moodle de dev
+
+#### Sprint 2 : Algorithme & Engine (3–4 semaines)
+- [ ] Implémentation moteur SM-2 (calcul intervalles, ease factor)
+- [ ] Création module/banque de questions (import CSV ou saisie manuelle)
+- [ ] Écrans de révision (session 5–10 questions, réponse 0–5)
+- [ ] Calcul et sauvegarde des réponses
+- [ ] Tests unitaires & intégration
+
+#### Sprint 3 : Intégrations Moodle (3 semaines)
+- [ ] Deep Linking 2.0 (sélection module depuis Moodle)
+- [ ] NRPS 2.0 (synchronisation enrôlements)
+- [ ] AGS 2.0 (publication des scores au carnet)
+- [ ] Gestion des accès par rôle (admin, instructor, learner)
+- [ ] Tests e2e avec Moodle réel
+
+#### Sprint 4 : Analytics & Dashboards (2–3 semaines)
+- [ ] Dashboard responsable qualité (maîtrise, heatmaps, alertes)
+- [ ] Implémentation xAPI events
+- [ ] Graphiques d'engagement et de progression
+- [ ] Export CSV
+- [ ] Tests UX
+
+#### Sprint 5 : Sécurité, Conformité & Perf (2 semaines)
+- [ ] Audit RGPD complet, mise en place des mécanismes (consentement, export, suppression)
+- [ ] Test de pénétration léger
+- [ ] Optimisations DB (indexation, caching)
+- [ ] SLA monitoring (99.9%)
+- [ ] Documentation admin & utilisateur
+
+#### Sprint 6 : Généralisation & Multi-tenant (1–2 semaines)
+- [ ] Adapter pour accepter d'autres organisations Moodle
+- [ ] Gestion multi-locataire (isolation des données)
+- [ ] Onboarding wizard pour nouveaux clients
+- [ ] Support multi-langue (FR, EN minimum)
+
+### 4.2 Critères d'Acceptation (MVP)
+
+#### Feature : Lancement LTI sécurisé
+- ✓ Technicien clique sur lien Moodle → redirection SaaS sans erreur
+- ✓ SaaS valide JWT et reçoit identité utilisateur
+- ✓ Session créée, pas de création de compte manuel requis
+- ✓ Aucun transfert de données vers pays tiers
+
+#### Feature : Session de révision
+- ✓ Affichage de 5–10 questions dues selon SM-2
+- ✓ Utilisateur peut répondre et noter difficulté (0–5)
+- ✓ Prochain créneau calculé et affiché
+- ✓ Score publié au carnet Moodle < 5s après session
+
+#### Feature : Analytics & Dashboard
+- ✓ Responsable qualité accède au tableau de bord
+- ✓ Voit maîtrise par module et par utilisateur
+- ✓ Peut exporter en CSV
+- ✓ Identifie les utilisateurs en retard
+
+#### Feature : Sécurité & Conformité
+- ✓ Tous les accès logués (audit trail)
+- ✓ Données hébergées exclusivement UE
+- ✓ Pas de transfert vers pays tiers (vérifiable dans logs)
+- ✓ RGPD : consentement, export, suppression fonctionnels
+
+#### Feature : Généralisation
+- ✓ Configuration multi-tenant (ABX + 1 autre client test)
+- ✓ Chaque org voit ses données uniquement
+- ✓ Support LTI pour Moodle versions 3.11+ (LTS)
+
+---
+
+## 5. Branding & UX
+
+### 5.1 Interface Utilisateur
+
+**Technicien** :
+- Page de révision simple, épurée, avec timer facultatif
+- Question large et lisible, boutons 0–5 clairement distincts
+- Feedback immédiat : « Bonne réponse, prochaine le [date] »
+
+**Responsable Qualité** :
+- Dashboard avec 3 sections : overview (KPI), heatmap (par module), alertes
+- Couleur verte = maîtrisé, orange = en travail, rouge = retard
+
+**Formateur** :
+- Page de gestion des modules, paramètres (EF initial, seuil maîtrise, etc.)
+- Historique des tentatives par utilisateur
+
+### 5.2 Accessibilité
+- WCAG 2.1 Level AA minimum
+- Support clavier complet
+- Contrastes suffisants
+- Alt-text sur tous les éléments visuels
+
+### 5.3 Responsive
+- Desktop, tablette, mobile
+- Mode hors-ligne (PWA) pour les zones de mauvaise connexion (à explorer sprint 5+)
+
+---
+
+## 6. Plan de Test
+
+### 6.1 Tests Unitaires
+- Calculs SM-2 (edge cases : ease factor < 1.3, intervals très longs)
+- Validation JWT
+- Gestion sessions
+
+### 6.2 Tests d'Intégration
+- LTI launch → DB sync → AGS publish
+- NRPS rostering
+- Deep Linking content selection
+
+### 6.3 Tests E2E
+- Technicien : login Moodle → click LTI → révision → note visible
+- Admin : onboarding nouveau client → création module → lancement → analytics
+
+### 6.4 Tests Sécurité
+- Injection SQL / XSS / CSRF
+- Test de pénétration OAuth2
+- Vérification isolation multi-tenant
+
+### 6.5 Tests Performance
+- Charge : 1000 utilisateurs simultanés
+- Latence p95 < 200 ms
+- Scalabilité BD (100k questions, 10k users)
+
+---
+
+## 7. Déploiement & Hébergement
+
+### 7.1 Infrastructure Cloud UE
+
+| Service | Fournisseur Recommandé | Région |
+|---------|------------------------|--------|
+| Serveur (Compute) | Scaleway, OVH, AWS Frankfurt | EU-DE ou EU-FR |
+| Base de Données | AWS RDS PostgreSQL EU, Google Cloud SQL EU | EU |
+| Cache (Redis) | Scaleway, AWS ElastiCache EU | EU |
+| Stockage Objets | S3 EU, Scaleway S3 | EU |
+| DNS & CDN | Cloudflare Enterprise (data residency EU) ou OVH | EU |
+| Monitoring | Prometheus + Grafana self-hosted ou Datadog EU | EU |
+
+### 7.2 CI/CD
+- GitHub Actions ou GitLab CI
+- Build & test à chaque push
+- Staging environment automatique
+- Production deployment via approvals
+
+### 7.3 Sauvegardes
+- Snapshots DB quotidiens, chiffrés, retenus 30 jours
+- Backup géographiquement distribué en UE (2 zones min.)
+- Test de restauration mensuel
+
+---
+
+## 8. Métriques & KPI de Succès
+
+| KPI | Target | Période |
+|-----|--------|---------|
+| Engagement utilisateurs | >70% MAU | M+3 |
+| Temps moyen session | 5–10 min | Baseline |
+| Taux de rétention 90j | +20% vs. sans révision | M+6 |
+| Incidents liés erreurs procédurales | -30% | M+6 |
+| SLA (disponibilité) | 99.9% | Continu |
+| Latence API p95 | <200 ms | Continu |
+| Conformité RGPD | 100% | Continu |
+| Satisfaction client | >4/5 | Trimestriel |
+
+---
+
+## 9. Post-MVP : Roadmap Future
+
+- **Sprint 7+** : Mode hors-ligne (PWA sync)
+- **Sprint 8+** : Intégration autres LMS (Canvas, Blackboard)
+- **Sprint 9+** : Machine Learning (prédiction risque d'oubli, recommandations intelligentes)
+- **Sprint 10+** : Mobile app native (iOS, Android)
+- **Sprint 11+** : Marketplace de modules (ABX partage, d'autres orgs achètent)
+
+---
+
+## 10. Contacts & Gouvernance
+
+- **Sponsor Client** : Service Formation ABX
+- **Product Owner** : [À nommer]
+- **Tech Lead** : [À nommer]
+- **Cadence** : Réunion bihebdomadaire (lundi, jeudi), review sprint hebdomadaire
+
+---
+
+## Annexe A : Glossaire
+
+| Terme | Définition |
+|-------|-----------|
+| **LTI 1.3** | Learning Tools Interoperability, standard d'intégration entre LMS et outils externes |
+| **Deep Linking 2.0** | Capacité pour l'outil d'afficher un sélecteur de contenu dans Moodle |
+| **NRPS 2.0** | Names and Role Provisioning Service, synchronisation des enrôlements |
+| **AGS 2.0** | Assignment and Grade Services, retour de notes vers LMS |
+| **SM-2** | SuperMemo 2, algorithme de révision espacée éprouvé |
+| **xAPI** | Experience API, standard de trace des apprentissages |
+| **LRS** | Learning Record Store, base de données xAPI |
+| **JWT** | JSON Web Token, format d'authentification sécurisée |
+| **OAuth 2.0** | Protocole d'autorisation moderne |
+| **SaaS** | Software as a Service, logiciel en ligne |
+| **RGPD** | Règlement Général sur la Protection des Données |
+| **UE** | Union Européenne |
+
+---
+
+## Annexe B : Cas d'Usage Techniques pour Windsurf/Dev
+
+### B.1 Setup Initial
+1. Clone repo, copie `.env.example` → `.env.local`
+2. Lance `docker-compose up` (PostgreSQL, Redis, Moodle de dev)
+3. Crée org de test : `npm run seed:test-org`
+4. Accède http://localhost:3000 → dashboard vide
+
+### B.2 Premier Lancement LTI (Simulation)
+```bash
+npm run test:lti-launch \
+  --issuer=http://localhost:8080/moodle \
+  --client-id=test-client \
+  --user-id=technicien-1 \
+  --course-id=course-123
+```
+Attendu : Session créée, utilisateur + cours enregistrés
+
+### B.3 Tester SM-2
+```bash
+npm run test:sm2-algorithm \
+  --repetitions=10 \
+  --quality-scores=5,4,2,5,5,4,3,5,5,4
+```
+Attendu : Affiche intervals calculés, ease factors, dates prochaines révisions
+
+### B.4 Générer des Données de Test
+```bash
+npm run seed:full-scenario \
+  --org-id=test-org \
+  --users=100 \
+  --modules=5 \
+  --questions=500 \
+  --answers=random
+```
+Attendu : Base de données remplie de manière réaliste pour tests de charge
+
+---
+
+**Document validé pour transmission à Windsurf ou équipe de dev. Cible : Conception et développement MVP en 6 sprints (4–5 mois).**
